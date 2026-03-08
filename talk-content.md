@@ -410,32 +410,54 @@ alias claude-dev="claude --plugin-dir ./plugins/auth --plugin-dir ./plugins/anal
 
 ---
 
-## Section 8: Scaling Inference — The Research Behind Level 5
+## Section 8: How Good Does an Agent Need to Be?
 
 ### The "Large Language Monkeys" Paper
 *Brown, Juravsky, Ehrlich, Clark, Le, Ré, Mirhoseini (2024)*
 [arxiv.org/abs/2407.21787](https://arxiv.org/abs/2407.21787)
 
-**Key finding:** Coverage (fraction of problems solved) scales dramatically when you generate many candidate solutions and use a verifier to select the best one — rather than relying on a single attempt.
+**Key finding:** Coverage (the fraction of problems solved by *any* generated sample) scales as a power law with the number of attempts. Even when a model solves a problem only ~5% of the time on a single try, generating 100+ samples pushes coverage toward near-certainty — *as long as you have a verifier*.
 
-**The two-step procedure:**
-1. Generate many independent candidate solutions by sampling with positive temperature
-2. Use a domain-specific verifier (e.g., unit tests for code) to select the final answer
+**The fundamental insight for agentic workflows:**
 
-**Why this matters for Claude Code workflows:**
+You don't need to build a perfect agent. You need to build:
+1. An agent that succeeds *some* percentage of the time
+2. A reliable way to verify success (tests, linters, type checks, human review)
+3. The ability to run it multiple times
 
-This paper gives a research-backed foundation for the workflow patterns we've been discussing:
+**This reframes how you think about building custom agents and skills:**
 
-| Paper concept | Claude Code equivalent |
-|--------------|----------------------|
-| Multiple samples | Parallel subagents exploring different approaches |
-| Domain-specific verifier | Hooks that run tests, linters, security checks |
-| Scaling inference compute | Spawning more agents rather than crafting one perfect prompt |
-| Coverage scaling | More attempts with verification > one carefully crafted attempt |
+| Old thinking | New thinking |
+|-------------|-------------|
+| "My skill needs to work every time" | "My skill needs to work *often enough*" |
+| "I need the perfect prompt" | "I need a good-enough prompt + verification" |
+| "Agent failed, let me rewrite everything" | "Agent fails 30% of the time — that's fine, run it again" |
+| "Invest time in prompt engineering" | "Invest time in building verifiers (hooks, tests)" |
 
-**The shift:** Instead of spending 10 minutes writing the perfect prompt, spend 1 minute writing an okay prompt and let 5 subagents try different approaches with automated verification. The math favors volume + verification over precision.
+**What this means practically:**
 
-This is what level 5 looks like — agent teams working independently, verifying each other's work, with you managing the system rather than the conversation.
+- When your custom subagent succeeds 70% of the time, that's not a bug — that's a *viable agent*. Run it twice and you're at 91%. Three times: 97%.
+- The verification step (hooks that run tests, type-checks, linters) is more important than the prompt that generates the code.
+- This is the base mental model for thinking about agentic workflows: **success rate × retry capability × verification quality**.
+- Stop perfecting agents. Start building verification infrastructure.
+
+**The coverage formula at work:**
+
+```
+Single attempt success rate: 50%
+After 2 attempts:  1 - (0.5)^2  = 75%
+After 3 attempts:  1 - (0.5)^3  = 87.5%
+After 5 attempts:  1 - (0.5)^5  = 96.9%
+After 10 attempts: 1 - (0.5)^10 = 99.9%
+```
+
+Even a coin-flip agent becomes near-certain with enough attempts and a verifier. The paper shows this holds across real tasks (code generation, math, reasoning) — not just theory.
+
+**In Claude Code terms:**
+- **The agent**: Your custom skill or subagent definition
+- **The verifier**: Hooks (Stop hook that runs tests), linter checks, type-checking
+- **The retry**: Run the skill again, or use `/batch` to spawn parallel attempts
+- **The scaling lever**: Instead of making one agent better, make verification better and run more agents
 
 ---
 
