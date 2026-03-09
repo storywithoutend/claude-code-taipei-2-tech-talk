@@ -461,6 +461,109 @@ Even a coin-flip agent becomes near-certain with enough attempts and a verifier.
 
 ---
 
+## Section 9: Measuring Agent Success
+
+Section 8 establishes the formula: **success rate × retry capability × verification quality**. But how do you actually measure each of those terms? This section covers practical metrics and frameworks for knowing whether your agents are working.
+
+### 9.1 The Three-Tier Verifier Stack
+
+Not all verification is equal. Build verifiers in layers:
+
+| Tier | Method | Speed | Confidence | Cost |
+|------|--------|-------|------------|------|
+| 1 | **Deterministic checks** (tests, type checker, linter, build) | Fast | High for what it covers | Cheap |
+| 2 | **LLM-as-judge** (another model evaluates the output) | Medium | Broad but fuzzy | Moderate |
+| 3 | **Human review** (code review, manual testing) | Slow | Highest | Expensive |
+
+**In Claude Code terms:**
+- **Tier 1**: Stop hooks that run `bun test`, `tsc --noEmit`, `eslint .` — the cheapest and most reliable verifiers
+- **Tier 2**: Spawn a reviewer subagent to evaluate the output when no tests exist
+- **Tier 3**: Human code review on the PR — the final gate
+
+**Key principle:** Invest in Tier 1 first. Every task you can verify deterministically becomes retry-friendly (the Large Language Monkeys pattern). Tier 2 and 3 are fallbacks for what Tier 1 can't cover.
+
+### 9.2 Task-Level Success Metrics
+
+**Binary signals** (did it work?):
+- Test suite passing — the gold standard (SWE-bench uses this exclusively)
+- Type checking clean (`tsc --noEmit`)
+- Linter clean (ESLint, Ruff)
+- Build succeeds
+- No regressions — previously passing tests still pass (SWE-bench's PASS_TO_PASS criterion)
+
+**Graduated signals** (how far did it get?):
+- **Progress rate**: Rather than binary pass/fail, track milestones reached. The AgentBoard benchmark scores agents on how far toward the goal they got, not just whether they finished.
+- This matters for complex tasks — an agent that gets 80% of the way there is very different from one that gets 0%.
+
+### 9.3 Quality Metrics Beyond Pass/Fail
+
+Tests passing doesn't mean the code is *good*. Lagging indicators to track:
+
+| Metric | What it reveals | Warning sign |
+|--------|----------------|--------------|
+| **Code churn rate** | % of agent code rewritten within 2 weeks | GitClear research: AI code churn is nearly 2x human code churn |
+| **Code duplication** | Copy-paste vs. abstraction | GitClear found 8x increase in duplicated blocks in AI-assisted codebases |
+| **Review comments per PR** | How much human correction needed | More comments = lower quality output |
+| **Time-to-merge** | How long PRs sit in review | Longer = more scrutiny needed |
+| **Security findings** | Vulnerabilities introduced | Research shows 15-25% of AI-generated code contains security vulnerabilities |
+| **Rework ratio** | Follow-up commits after initial PR | High rework = agent "passed" but didn't really succeed |
+
+**The measurement crisis**: JetBrains' 2025 survey found 66% of developers don't believe current metrics reflect real contribution. Organizations measure *velocity* (lines generated, acceptance rates) when they should measure *quality* (bug rates, churn, delivery stability).
+
+### 9.4 Efficiency Metrics
+
+How to measure if the agent is working *efficiently*:
+
+- **Tokens per task**: Input tokens dominate cost in agentic coding. High variance — some runs use 10x more tokens for the same task.
+- **Cost per resolved issue**: The bottom-line metric. API cost + compute + human review time.
+- **Tool call count**: Fewer calls for the same result = more efficient agent.
+- **Context utilization**: What percentage of files read were actually used? (Use the "context waste detector" prompt from Section 6.1)
+
+### 9.5 The Verifier Quality Bottleneck
+
+**Critical research finding**: The "Inference Scaling FLaws" paper (follow-up to Large Language Monkeys) showed that with *imperfect* verifiers, the benefits of repeated sampling plateau or even **degrade**. More retries with a bad verifier means you select false positives — code that looks right but isn't.
+
+```
+Perfect verifier:   more retries = monotonically better
+Imperfect verifier: more retries = better up to a point, then worse
+No verifier:        more retries = random selection
+```
+
+**This means:** Don't just increase retries. Invest in verifier quality first. A 70% accurate agent with a 99% accurate verifier beats a 90% accurate agent with a 50% accurate verifier.
+
+### 9.6 The "Definition of Done" Problem
+
+The retry strategy from Section 8 only works when you can *define* success. Different task types have very different verifiability:
+
+| Task type | Verifier | Retry-friendly? |
+|-----------|----------|-----------------|
+| Fix a failing test | Run the test | Yes — perfect for the retry pattern |
+| Bug fix with repro steps | Write a test first, then verify | Yes |
+| Feature with spec | Acceptance tests + type checks | Yes, if tests are good |
+| Refactor | Existing tests still pass + review | Partially |
+| Open-ended feature | LLM-as-judge + human review | Expensive to retry |
+| "Make it better" | Human judgment only | No |
+
+**The highest-leverage move:** Convert open-ended tasks into well-specified tasks *before* turning the agent loose. Write the spec. Write the acceptance test. Define "done." The definition of done *is* the verifier.
+
+Stanford research on professional developers confirms this: the most effective pattern is (1) write a crisp spec, (2) define success criteria, (3) use the agent for implementation, (4) verify against the spec.
+
+### 9.7 Real-World Benchmarks Worth Knowing
+
+| Benchmark | What it tests | Current state |
+|-----------|--------------|---------------|
+| **SWE-bench** | Real GitHub issues from 12 Python repos (2,294 tasks) | The standard. Best agents ~75% on Verified subset |
+| **SWE-bench Verified** | Human-validated 500-task subset | Fixes solution leakage and weak tests from original |
+| **SWT-bench** | Can agents write/repair *tests* (not just code)? | Evaluates the agent as test-writer |
+| **LiveCodeBench** | Fresh competitive programming problems (contamination-free) | Best model only 54% — much harder than HumanEval |
+| **HumanEval** | 164 Python function-level problems | Saturated — top models >90%, no longer discriminative |
+
+**The benchmark evolution:** The field is shifting from "can the model code?" (HumanEval) → "can the model engineer?" (SWE-bench) → "can the model sustain quality over time?" (DORA metrics, code churn tracking).
+
+**The real-world gap:** METR's developer productivity study found only 8% of agent-generated PRs on a real issue tracker were actually merged. Benchmarks measure capability; real-world acceptance is much harder.
+
+---
+
 ## Closing: The Manager Mindset
 
 The progression from conversational to managerial:
